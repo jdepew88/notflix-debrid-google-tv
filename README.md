@@ -291,3 +291,21 @@ No license has been chosen yet, so no rights beyond GitHub's terms are granted f
 libraries (AndroidX, Media3, OkHttp, Coil, kotlinx) are downloaded at build time under their own licenses.
 
 Notflix is an independent project and is not affiliated with Netflix, TMDB or Real-Debrid. It ships no media.
+
+## Sign-in with authentik, profiles and Source (0.6.0)
+
+Works with any compatible Notflix server; newer servers add the features below, older ones keep the
+previous behavior (password sign-in, every release listed in Source, no presets).
+
+- **Sign in with your phone.** When the server offers device sign-in (`/api/health` lists `"device"`), the TV shows a QR code and a short code; open the address on a phone, sign in to authentik and approve the TV. It continues by itself.
+  The approval happens in a browser through authentik; the app never sees a password, proxy header or
+  authentik token, only its own Notflix session, which an administrator can remove under
+  Settings → Linked devices on the website. Signing out of the app gives that access up.
+  Username and password sign-in still works (e.g. for the owner on the home network).
+- **Add profile** on the profile picker: a name is enough (playback quality 720p). "Playback quality" is
+  optional: 720p, 1080p, 4K or 4K · No size limit. Only an administrator can change it later or delete
+  profiles (on the website). Each profile shows its playback quality.
+- **Source** lists the videos within the profile's playback quality ("Auto picks up to 720p."), with
+  resolution, per-file size, source type, codec/HDR and the playback mode (Direct Play, Repackage,
+  Audio Conversion, Video Transcode). **Show all options** lists the rest with the reason; choosing one
+  plays it this time only. When nothing fits, the player offers **Open Source** directly.

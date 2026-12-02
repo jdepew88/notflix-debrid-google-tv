@@ -76,6 +76,7 @@ import coil3.compose.AsyncImage
 import com.notflix.tv.R
 import com.notflix.tv.container
 import com.notflix.tv.data.EngineTrack
+import com.notflix.tv.data.SourceChoices
 import com.notflix.tv.data.NotflixApi
 import com.notflix.tv.playback.PlayRequest
 import com.notflix.tv.playback.PlayerPhase
@@ -224,10 +225,18 @@ fun PlayerScreen(request: PlayRequest, onExit: () -> Unit) {
             PlayerPhase.Error -> Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.88f))) {
                 val retryFocus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { runCatching { retryFocus.requestFocus() } }
-                ErrorBlock("Can't play this title", ui.error, details = ui.errorDetails) {
-                    NotflixButton("Try again", onClick = vm::retry, primary = true, modifier = Modifier.focusRequester(retryFocus))
-                    NotflixButton("Choose another source", onClick = { panel = Panel.Sources; vm.loadSources() })
-                    NotflixButton("Back", onClick = ::exit)
+                if (ui.errorCode == "outside-profile-limits") {
+                    // Nothing fits the profile's playback quality: the way forward is choosing a video.
+                    ErrorBlock("No video fits this profile", ui.error, details = ui.errorDetails) {
+                        NotflixButton("Open Source", onClick = { panel = Panel.Sources; vm.loadSources() }, primary = true, modifier = Modifier.focusRequester(retryFocus))
+                        NotflixButton("Back", onClick = ::exit)
+                    }
+                } else {
+                    ErrorBlock("Can't play this title", ui.error, details = ui.errorDetails) {
+                        NotflixButton("Try again", onClick = vm::retry, primary = true, modifier = Modifier.focusRequester(retryFocus))
+                        NotflixButton("Open Source", onClick = { panel = Panel.Sources; vm.loadSources() })
+                        NotflixButton("Back", onClick = ::exit)
+                    }
                 }
             }
             PlayerPhase.Playing -> {}
@@ -345,7 +354,8 @@ private fun modeBadge(ui: PlayerUiState): Pair<String, Color>? {
         "AudioTranscode" -> Color(0xFF8A6D1D)
         else -> NotflixColors.BrandDeep
     }
-    return s.modeLabel.ifBlank { s.mode } to color
+    // Viewer names (Direct Play, Repackage, Audio Conversion, Video Transcode), not the engine's.
+    return (SourceChoices.modeLabel(s.mode) ?: s.modeLabel.ifBlank { s.mode }) to color
 }
 
 @Composable
@@ -425,7 +435,7 @@ private fun SidePanel(panel: Panel, ui: PlayerUiState, vm: PlayerViewModel, onCl
             val title = when (panel) {
                 Panel.Audio -> "Audio"
                 Panel.Subtitles -> "Subtitles"
-                Panel.Sources -> "Change video source"
+                Panel.Sources -> "Source"
                 Panel.Info -> "Stream information"
                 Panel.None -> ""
             }
@@ -449,21 +459,7 @@ private fun SidePanel(panel: Panel, ui: PlayerUiState, vm: PlayerViewModel, onCl
                     ui.sourcesLoading -> Text("Looking up releases…", color = NotflixColors.Ink3)
                     ui.sourcesError != null && ui.sources.isNullOrEmpty() -> Text(ui.sourcesError, color = NotflixColors.BrandHover)
                     ui.sources.isNullOrEmpty() -> Text("No other releases were found.", color = NotflixColors.Ink3)
-                    else -> OptionList(first, ui.sources.map { c ->
-                        val v = c.verified
-                        val facts = if (v != null) {
-                            listOfNotNull(
-                                v.container?.uppercase(),
-                                v.video?.codec?.uppercase(),
-                                v.video?.height?.let { "${it}p" },
-                                v.video?.dynamicRange?.takeIf { it != "SDR" },
-                                v.audioLanguages.takeIf { it.isNotEmpty() }?.joinToString("/") { it.uppercase() }?.let { "Audio $it" },
-                            ).joinToString(" · ")
-                        } else {
-                            listOfNotNull(c.quality, c.detail?.take(80), if (c.cached) "Cached" else null).joinToString(" · ")
-                        }
-                        Option(c.label.take(90), facts.ifBlank { null }, c.index == ui.currentSourceIndex) { vm.selectSource(c.index); onClose() }
-                    })
+                    else -> SourcesList(ui, first, onSelect = { vm.selectSource(it); onClose() })
                 }
                 Panel.Info -> InfoList(ui, first, onClose)
                 Panel.None -> {}
@@ -474,6 +470,118 @@ private fun SidePanel(panel: Panel, ui: PlayerUiState, vm: PlayerViewModel, onCl
 }
 
 private data class Option(val label: String, val detail: String?, val selected: Boolean, val onClick: () -> Unit)
+
+/**
+ * Source: videos within the profile's playback quality by default. "Show all options" lists the rest
+ * with a short reason; choosing one plays it this time only (nothing is saved). Closing the panel
+ * resets the list (this state lives only while the panel is open). Older servers send no limits:
+ * then every release is listed, as before.
+ */
+@Composable
+private fun SourcesList(ui: PlayerUiState, first: FocusRequester, onSelect: (Int) -> Unit) {
+    var showAll by remember { mutableStateOf(false) }
+    var helpOpen by remember { mutableStateOf(false) }
+    val all = ui.sources ?: emptyList()
+    val quality = ui.sourceQuality?.takeIf { it.active }
+    val current = ui.currentSourceIndex
+    val limited = quality != null && all.any { it.limit != null }
+    val visible = SourceChoices.visible(all, showAll || !limited, current)
+    val hidden = if (limited) SourceChoices.hiddenCount(all, current) else 0
+    val noneWithin = limited && SourceChoices.noneWithin(all)
+    val toggleFirst = noneWithin && !showAll
+    val initial = if (toggleFirst) -1 else visible.indexOfFirst { it.index == current }.coerceAtLeast(0)
+
+    Column {
+        quality?.let {
+            Text(
+                (it.summary ?: "Playback quality: ${it.label}.") + " Pick any video to try it.",
+                color = NotflixColors.Ink3,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+        }
+        if (noneWithin && !showAll) {
+            Text(
+                "No video fits this profile's ${SourceChoices.resolutionLabel(quality?.maxResolution) ?: quality?.label} limit. Show all options to play one anyway, this time only.",
+                color = NotflixColors.BrandHover,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (hidden > 0 || showAll && limited) {
+                item(key = "toggle") {
+                    PanelRow(
+                        title = if (showAll) "Show only videos within the limit" else "Show all options ($hidden)",
+                        detail = if (showAll) null else "Includes higher resolutions, larger files and unchecked videos",
+                        selected = false,
+                        modifier = if (toggleFirst) Modifier.focusRequester(first) else Modifier,
+                        onClick = { showAll = !showAll },
+                    )
+                }
+            }
+            items(visible.size, key = { visible[it].index }) { i ->
+                val c = visible[i]
+                val isCurrent = c.index == current
+                val reason = SourceChoices.reason(c)
+                val facts = SourceChoices.facts(c, playingMode = if (isCurrent) ui.session?.mode else null)
+                val detail = listOfNotNull(
+                    facts.ifBlank { null },
+                    reason?.let { (if (SourceChoices.status(c) == "unknown") "Not checked: " else "Outside the limit: ") + it },
+                ).joinToString("\n").ifBlank { null }
+                PanelRow(
+                    title = c.label.lineSequence().firstOrNull()?.take(90) ?: c.label.take(90),
+                    detail = detail,
+                    selected = isCurrent,
+                    badge = if (!isCurrent && !SourceChoices.withinLimit(c)) "Play anyway" else null,
+                    modifier = if (i == initial) Modifier.focusRequester(first) else Modifier,
+                    onClick = { onSelect(c.index) },
+                )
+            }
+            if (all.any { it.traits?.sourceType != null }) {
+                item(key = "help") {
+                    PanelRow(
+                        title = if (helpOpen) "Hide label help" else "About these labels",
+                        detail = if (helpOpen) {
+                            (SourceChoices.SOURCE_TYPE_HELP.map { (k, v) -> "$k: $v" } +
+                                SourceChoices.MODES.values.joinToString(", ").let { "Playback: $it. Direct Play needs no conversion." })
+                                .joinToString("\n")
+                        } else null,
+                        selected = false,
+                        onClick = { helpOpen = !helpOpen },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanelRow(title: String, detail: String?, selected: Boolean, modifier: Modifier = Modifier, badge: String? = null, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().then(modifier),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) Color.White.copy(alpha = 0.1f) else Color.Transparent,
+            contentColor = NotflixColors.Ink,
+            focusedContainerColor = NotflixColors.Ink,
+            focusedContentColor = Color.Black,
+        ),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp)) }
+            }
+            badge?.let {
+                Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 8.dp).border(1.dp, NotflixColors.Ink3, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            }
+            if (selected) Icon(painterResource(R.drawable.ic_check), contentDescription = "Playing", modifier = Modifier.size(20.dp).padding(start = 4.dp))
+        }
+    }
+}
 
 @Composable
 private fun OptionList(first: FocusRequester, options: List<Option>) {

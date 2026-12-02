@@ -25,6 +25,8 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import com.notflix.tv.playback.PlayRequest
 import com.notflix.tv.ui.screens.BootScreen
+import com.notflix.tv.ui.screens.CreateProfileScreen
+import com.notflix.tv.ui.screens.DeviceSignInScreen
 import com.notflix.tv.ui.screens.DetailsScreen
 import com.notflix.tv.ui.screens.LoginScreen
 import com.notflix.tv.ui.screens.MainScreen
@@ -47,6 +49,9 @@ import kotlinx.serialization.Serializable
 /** Set on the wizard's back-stack entry to make it search again when it is shown. */
 private const val SEARCH_AGAIN = "searchAgain"
 @Serializable object LoginRoute
+/** Sign in with your phone (device sign-in through authentik; newer servers). */
+@Serializable object DeviceSignInRoute
+@Serializable object CreateProfileRoute
 @Serializable object ProfilesRoute
 @Serializable data class MainRoute(val tab: String = Tab.Home.name)
 @Serializable data class DetailsRoute(val tmdbId: Int, val media: String)
@@ -132,10 +137,24 @@ fun NotflixRoot() {
             )
         }
         composable<LoginRoute> {
-            LoginScreen(onSignedIn = { nav.resetTo(ProfilesRoute) }, onChangeServer = { nav.navigate(ServerSetupRoute(changing = true)) })
+            LoginScreen(
+                onSignedIn = { nav.resetTo(ProfilesRoute) },
+                onChangeServer = { nav.navigate(ServerSetupRoute(changing = true)) },
+                onDeviceSignIn = { nav.navigate(DeviceSignInRoute) },
+            )
+        }
+        composable<DeviceSignInRoute> {
+            DeviceSignInScreen(
+                onSignedIn = { nav.resetTo(ProfilesRoute) },
+                onUsePassword = { nav.popBackStack() },
+                onChangeServer = { nav.navigate(ServerSetupRoute(changing = true)) },
+            )
         }
         composable<ProfilesRoute> {
-            ProfilesScreen(onSelected = { nav.resetTo(MainRoute()) }, onSignedOut = { nav.resetTo(LoginRoute) })
+            ProfilesScreen(onSelected = { nav.resetTo(MainRoute()) }, onSignedOut = { nav.resetTo(LoginRoute) }, onAddProfile = { nav.navigate(CreateProfileRoute) })
+        }
+        composable<CreateProfileRoute> {
+            CreateProfileScreen(onDone = { nav.popBackStack() })
         }
         composable<MainRoute> { entry ->
             MainScreen(

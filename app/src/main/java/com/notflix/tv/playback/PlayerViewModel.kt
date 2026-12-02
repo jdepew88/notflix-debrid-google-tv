@@ -106,6 +106,10 @@ data class PlayerUiState(
     val sources: List<SourceCandidate>? = null,
     val sourcesLoading: Boolean = false,
     val sourcesError: String? = null,
+    /** The profile's playback quality as the server reports it (newer servers; null on older ones). */
+    val sourceQuality: com.notflix.tv.data.SourceQualityView? = null,
+    /** Server error code of the last failed start ("outside-profile-limits" offers Source directly). */
+    val errorCode: String? = null,
     val currentSourceIndex: Int? = null,
     val upNext: UpNext? = null,
     val info: StreamInfo? = null,
@@ -247,9 +251,11 @@ class PlayerViewModel(
                 return@launch
             }
             if (!res.ok) {
+                _ui.update { it.copy(errorCode = res.code, sourceQuality = res.sourceQuality ?: it.sourceQuality) }
                 fail(res.error ?: "No playable source was found for this title.", res.details, switching)
                 return@launch
             }
+            _ui.update { it.copy(errorCode = null, sourceQuality = res.sourceQuality ?: it.sourceQuality) }
             val previous = session
             applyStart(res, resume)
             if (previous != null && previous.id != session?.id) {
@@ -491,6 +497,12 @@ class PlayerViewModel(
                 request.season?.let { put("season", it.toString()) }
                 request.episode?.let { put("episode", it.toString()) }
                 if ("hevc" in caps.mseVideo) put("hevc", "1")
+                // Newer servers: every release with its verdict against the profile's limit (the app
+                // shows the ones within it unless the viewer asks for all), plus the engine's predicted
+                // playback mode for this device. Older servers ignore both.
+                put("scope", "all")
+                put("caps", caps.toJson().toString())
+                put("watchId", request.watchId)
             }
             val res = try { api.sources(params) } catch (e: IOException) { null }
             _ui.update {
@@ -498,6 +510,7 @@ class PlayerViewModel(
                     sourcesLoading = false,
                     sources = res?.candidates ?: emptyList(),
                     sourcesError = res?.error ?: if (res == null) "Can't reach the server." else null,
+                    sourceQuality = res?.sourceQuality ?: it.sourceQuality,
                 )
             }
         }
@@ -690,7 +703,7 @@ class PlayerViewModel(
         val af = audioFormat
         val audio = af?.let { listOfNotNull(it.codecs ?: it.sampleMimeType, if (it.channelCount > 0) "${it.channelCount} ch" else null).joinToString(" · ") }
         val info = StreamInfo(
-            modeLabel = s?.modeLabel ?: if (session == null && _ui.value.phase != PlayerPhase.Starting) "Direct (engine offline)" else "",
+            modeLabel = s?.let { com.notflix.tv.data.SourceChoices.modeLabel(it.mode) ?: it.modeLabel } ?: if (session == null && _ui.value.phase != PlayerPhase.Starting) "Direct (engine offline)" else "",
             mode = s?.mode ?: "",
             reasons = s?.decision?.reasons ?: emptyList(),
             provider = provider,

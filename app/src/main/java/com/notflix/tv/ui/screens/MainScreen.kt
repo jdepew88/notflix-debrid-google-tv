@@ -406,7 +406,15 @@ private fun SettingsTab(onSwitchProfile: () -> Unit, onSignedOut: () -> Unit, on
         item { Wordmark(height = 30.dp) }
         item {
             Section("Account") {
-                Text("${account?.name ?: "—"}  ·  ${account?.role ?: ""}", style = MaterialTheme.typography.titleMedium)
+                // A TV linked through device sign-in shows who approved it (newer servers); otherwise the account.
+                val signedIn = account
+                val who = signedIn?.displayName ?: signedIn?.name ?: "—"
+                val role = when {
+                    signedIn == null -> ""
+                    signedIn.auth == "device" -> if (signedIn.isAdmin) "administrator · signed in with a phone" else "viewer · signed in with a phone"
+                    else -> signedIn.role
+                }
+                Text("$who  ·  $role", style = MaterialTheme.typography.titleMedium)
                 Text("Profile: ${profile?.name ?: "none"}${if (profile?.isKids == true) " (Kids)" else ""}", color = NotflixColors.Ink3, modifier = Modifier.padding(top = 4.dp))
                 Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     NotflixButton("Switch profile", onClick = onSwitchProfile, modifier = Modifier.focusRequester(first), icon = R.drawable.ic_person)

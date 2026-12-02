@@ -98,6 +98,13 @@ data class AccountUser(
     val name: String,
     val role: String = "user",
     val isAdmin: Boolean = false,
+    /** Newer servers: who is signed in when it isn't the account itself (an authentik user). */
+    val displayName: String? = null,
+    /** "password", "authentik" or "device" (newer servers). */
+    val auth: String? = null,
+    val identityVerified: Boolean = false,
+    /** Administrators assign playback quality and delete profiles (newer servers). */
+    val canManageProfiles: Boolean = false,
 )
 
 @Serializable
@@ -109,6 +116,9 @@ data class Profile(
     val isKids: Boolean = false,
     val maturity: String? = null,
     val hasPin: Boolean = false,
+    /** Saved playback-quality preset and its label (newer servers; absent on older ones). */
+    val sourceQuality: String? = null,
+    val sourceQualityLabel: String? = null,
 )
 
 @Serializable
@@ -287,6 +297,8 @@ data class StartPlaybackResponse(
     val error: String? = null,
     val code: String? = null,
     val details: List<String> = emptyList(),
+    /** The profile's playback quality and how the chosen release relates to it (newer servers). */
+    val sourceQuality: SourceQualityView? = null,
 )
 
 @Serializable
@@ -322,6 +334,12 @@ data class SourceCandidate(
     val cached: Boolean = false,
     val verified: VerifiedSource? = null,
     val verifyError: String? = null,
+    // Newer servers: measured/listed facts, the verdict against the profile's limit, name hints and the
+    // engine's predicted playback mode. Absent on older servers (everything then counts as within).
+    val facts: SourceFacts? = null,
+    val limit: LimitVerdict? = null,
+    val traits: SourceTraits? = null,
+    val prediction: PlaybackPrediction? = null,
 )
 
 @Serializable
@@ -331,6 +349,10 @@ data class SourcesResponse(
     val candidates: List<SourceCandidate> = emptyList(),
     val error: String? = null,
     val code: String? = null,
+    /** Newer servers: the profile's playback quality ("Auto picks up to 720p."). */
+    val sourceQuality: SourceQualityView? = null,
+    /** "all" when the server honored scope=all; absent from older servers. */
+    val scope: String? = null,
 )
 
 /** Error body most routes return (`{ error, code }`). */

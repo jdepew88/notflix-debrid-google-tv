@@ -99,7 +99,7 @@ fun BootScreen(onNoServer: () -> Unit, onSignedIn: () -> Unit, onSignedOut: () -
 }
 
 @Composable
-fun LoginScreen(onSignedIn: () -> Unit, onChangeServer: () -> Unit) {
+fun LoginScreen(onSignedIn: () -> Unit, onChangeServer: () -> Unit, onDeviceSignIn: () -> Unit = {}) {
     val app = LocalContext.current.container
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
@@ -116,7 +116,18 @@ fun LoginScreen(onSignedIn: () -> Unit, onChangeServer: () -> Unit) {
             backdropIndex = (backdropIndex + 1) % backdrops.size
         }
     }
-    LaunchedEffect(Unit) { nameFocus.requestFocus() }
+    // Newer servers with authentik offer "Sign in with your phone" (no password on the TV).
+    // Null until the server answered: focusing the name field first would open the keyboard for nothing.
+    val deviceSignInState by produceState<Boolean?>(null) { value = app.api.healthInfo().deviceSignIn }
+    val deviceSignIn = deviceSignInState == true
+    val deviceFocus = remember { FocusRequester() }
+    LaunchedEffect(deviceSignInState) {
+        when (deviceSignInState) {
+            true -> runCatching { deviceFocus.requestFocus() }
+            false -> runCatching { nameFocus.requestFocus() }
+            null -> {}
+        }
+    }
 
     fun submit() {
         if (busy) return
@@ -146,11 +157,18 @@ fun LoginScreen(onSignedIn: () -> Unit, onChangeServer: () -> Unit) {
             AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.25f)))))
-        Column(Modifier.fillMaxSize().padding(start = 96.dp, top = 56.dp, bottom = 40.dp)) {
+        // A little tighter when "Sign in with your phone" is shown too, so everything fits on one screen.
+        Column(Modifier.fillMaxSize().padding(start = 96.dp, top = if (deviceSignIn) 36.dp else 56.dp, bottom = if (deviceSignIn) 24.dp else 40.dp)) {
             Wordmark(height = 34.dp)
             Spacer(Modifier.weight(1f))
             Text("Sign in", style = MaterialTheme.typography.displaySmall)
-            Text("Use your Notflix account — the same one as on the website.", color = NotflixColors.Ink3, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp, bottom = 28.dp))
+            if (deviceSignIn) {
+                Text("Approve this TV from your phone. No password needed here.", color = NotflixColors.Ink3, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
+                NotflixButton("Sign in with your phone", onClick = onDeviceSignIn, primary = true, modifier = Modifier.focusRequester(deviceFocus))
+                Text("Or use a Notflix username and password:", color = NotflixColors.Ink4, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+            } else {
+                Text("Use your Notflix account — the same one as on the website.", color = NotflixColors.Ink3, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp, bottom = 28.dp))
+            }
             TvTextField(
                 value = name, onValueChange = { name = it }, label = "Username", imeAction = ImeAction.Next,
                 onImeAction = { passwordFocus.requestFocus() }, modifier = Modifier.width(440.dp).focusRequester(nameFocus),
@@ -161,7 +179,7 @@ fun LoginScreen(onSignedIn: () -> Unit, onChangeServer: () -> Unit) {
                 onImeAction = ::submit, modifier = Modifier.width(440.dp).focusRequester(passwordFocus),
             )
             if (error != null) Text(error!!, color = NotflixColors.BrandHover, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 14.dp).width(440.dp))
-            NotflixButton(if (busy) "Signing in…" else "Sign in", onClick = ::submit, primary = true, enabled = !busy, modifier = Modifier.padding(top = 24.dp))
+            NotflixButton(if (busy) "Signing in…" else "Sign in", onClick = ::submit, primary = !deviceSignIn, enabled = !busy, modifier = Modifier.padding(top = if (deviceSignIn) 14.dp else 24.dp))
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Server: ${app.connection.current?.let { serverTitle(it.identity(), null) + " · " + it.url } ?: "none"}", color = NotflixColors.Ink4, style = MaterialTheme.typography.bodySmall)
@@ -174,7 +192,7 @@ fun LoginScreen(onSignedIn: () -> Unit, onChangeServer: () -> Unit) {
 
 /** "Who's watching?" — the account's profiles; PIN-locked ones ask for their 4-digit PIN. */
 @Composable
-fun ProfilesScreen(onSelected: () -> Unit, onSignedOut: () -> Unit) {
+fun ProfilesScreen(onSelected: () -> Unit, onSignedOut: () -> Unit, onAddProfile: () -> Unit = {}) {
     val app = LocalContext.current.container
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
@@ -240,7 +258,7 @@ fun ProfilesScreen(onSelected: () -> Unit, onSignedOut: () -> Unit) {
             Text("Who's watching?", style = MaterialTheme.typography.displayMedium)
             Spacer(Modifier.height(40.dp))
             if (profiles.isEmpty()) {
-                Text("This account has no profiles yet. Create one on the Notflix website.", color = NotflixColors.Ink3, style = MaterialTheme.typography.bodyLarge)
+                Text("This account has no profiles yet. Add one to start watching.", color = NotflixColors.Ink3, style = MaterialTheme.typography.bodyLarge)
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(32.dp), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp)) {
                 items(profiles, key = { it.id }) { profile ->
@@ -263,12 +281,31 @@ fun ProfilesScreen(onSelected: () -> Unit, onSignedOut: () -> Unit) {
                             else -> null
                         }
                         if (tag != null) Text(tag, style = MaterialTheme.typography.bodySmall, color = NotflixColors.Ink4)
+                        // Playback quality (newer servers); set at creation, changed only by an administrator.
+                        profile.sourceQualityLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = NotflixColors.Ink4) }
+                    }
+                }
+                if (profiles.size < 8) {
+                    item(key = "add") {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Surface(
+                                onClick = onAddProfile,
+                                modifier = if (profiles.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier,
+                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+                                border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(4.dp, NotflixColors.Focus), shape = RoundedCornerShape(14.dp))),
+                                colors = ClickableSurfaceDefaults.colors(containerColor = NotflixColors.Surface2, focusedContainerColor = NotflixColors.Surface3),
+                            ) {
+                                Box(Modifier.size(148.dp), contentAlignment = Alignment.Center) { Text("+", fontSize = 64.sp, color = NotflixColors.Ink2) }
+                            }
+                            Text("Add profile", style = MaterialTheme.typography.titleLarge, color = NotflixColors.Ink2, modifier = Modifier.padding(top = 14.dp))
+                        }
                     }
                 }
             }
-            LaunchedEffect(profiles) { if (profiles.isNotEmpty()) runCatching { firstFocus.requestFocus() } }
+            LaunchedEffect(profiles) { runCatching { firstFocus.requestFocus() } }
             Spacer(Modifier.weight(1f))
-            Text("Add or edit profiles on the Notflix website.", color = NotflixColors.Ink4, style = MaterialTheme.typography.bodySmall)
+            Text("Edit or delete profiles on the Notflix website.", color = NotflixColors.Ink4, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

@@ -20,9 +20,9 @@ android {
         applicationId = "com.notflix.tv"
         minSdk = 24
         targetSdk = 36
-        // Phase 5 was versionCode 1 / 0.5.0, 5.1 was 2 / 0.5.1. Same applicationId and signing key, so this installs as an upgrade.
-        versionCode = 3
-        versionName = "0.5.2"
+        // Phase 5 was versionCode 1 / 0.5.0, 5.1 was 2 / 0.5.1, 0.5.2 was 3. Same applicationId and signing key, so this installs as an upgrade.
+        versionCode = 4
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -90,6 +90,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.svg)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

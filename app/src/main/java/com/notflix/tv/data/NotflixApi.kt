@@ -77,6 +77,44 @@ class NotflixApi(
     suspend fun backdrops(): List<Backdrop> =
         runCatching { send(get("/api/auth/backdrops")) { decode(it, BackdropsResponse.serializer()).backdrops } }.getOrDefault(emptyList())
 
+    // --- Sign-in methods and device sign-in (newer servers) --------------------------------
+
+    /** Which sign-in methods the server offers. Older servers (and any failure) mean password only. */
+    suspend fun healthInfo(): HealthInfo = runCatching {
+        send(get("/api/health")) { res -> if (res.isSuccessful) json.decodeFromString(HealthInfo.serializer(), res.body.string()) else HealthInfo() }
+    }.getOrDefault(HealthInfo())
+
+    /**
+     * Device sign-in, step 1: a code to show. The person approves it in a browser (through authentik);
+     * nothing secret is shown or typed on this device.
+     */
+    suspend fun startDeviceSignIn(deviceName: String, platform: String): DeviceCode {
+        val body = buildJsonObject {
+            put("deviceName", deviceName)
+            put("platform", platform)
+        }
+        return send(post("/api/auth/device/start", body)) { decode(it, DeviceCode.serializer()) }
+    }
+
+    /** One poll. On approval the server sets the normal session cookie, which the cookie jar keeps. */
+    suspend fun pollDeviceSignIn(deviceCode: String): DevicePoll {
+        val body = buildJsonObject { put("deviceCode", deviceCode) }
+        return send(post("/api/auth/device/token", body)) { res ->
+            if (res.isSuccessful) {
+                DevicePoll.Approved
+            } else {
+                val err = errorOf(res)
+                when (err.code) {
+                    "authorization_pending" -> DevicePoll.Pending
+                    "slow_down" -> DevicePoll.SlowDown
+                    "access_denied" -> DevicePoll.Denied
+                    "expired_token" -> DevicePoll.Expired
+                    else -> DevicePoll.Failed(err.error ?: "Sign-in failed (HTTP ${res.code}).")
+                }
+            }
+        }
+    }
+
     // --- Profiles and per-profile state ----------------------------------------------------
 
     suspend fun selectProfile(profileId: String, pin: String? = null): SelectProfileResult {
@@ -92,6 +130,32 @@ class NotflixApi(
                 SelectProfileResult.PinRequired(err.error ?: "Enter this profile's PIN.")
             } else {
                 SelectProfileResult.Selected(decode(res, StateResponse.serializer()).state)
+            }
+        }
+    }
+
+    /**
+     * Adds a profile. [sourceQuality] is one of the four presets (newer servers; older ones ignore it).
+     * After creation only an administrator can change it, on the server.
+     */
+    suspend fun createProfile(name: String, isKids: Boolean, sourceQuality: String?, password: String? = null): CreateProfileResult {
+        val body = buildJsonObject {
+            put("action", "create")
+            put("name", name)
+            put("avatar", "builtin:${NEW_PROFILE_AVATARS.random()}")
+            put("isKids", isKids)
+            put("maturity", if (isKids) "kids" else "all")
+            sourceQuality?.let { put("sourceQuality", it) }
+            password?.let { put("password", it) }
+        }
+        return send(post("/api/user/profiles", body)) { res ->
+            if (res.isSuccessful) {
+                val r = decode(res, StateResponse.serializer())
+                CreateProfileResult.Created(r.profile, r.state)
+            } else {
+                val err = errorOf(res)
+                if (err.code == "password_required") CreateProfileResult.PasswordRequired(err.error ?: "Enter the account password.")
+                else CreateProfileResult.Refused(err.error ?: "Could not add the profile (HTTP ${res.code}).")
             }
         }
     }
@@ -233,6 +297,8 @@ class NotflixApi(
 
     companion object {
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+        /** Same starting avatars as the website's Add profile. */
+        private val NEW_PROFILE_AVATARS = listOf("v2-animals-fox", "v2-space-astronaut", "v2-monsters-cyclops", "v2-sci-fi-android", "v2-mythical-dragon", "v2-portraits-headphones")
 
         fun tmdbImage(path: String?, size: String = "w780"): String? =
             path?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/$size$it" }
