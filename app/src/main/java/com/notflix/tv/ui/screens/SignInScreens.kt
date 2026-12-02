@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -73,6 +74,8 @@ fun DeviceSignInScreen(onSignedIn: () -> Unit, onUsePassword: () -> Unit, onChan
     var message by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     val newCodeFocus = remember { FocusRequester() }
+    // No "Use a password" where the server has no password sign-in (authentik only).
+    val passwordSignIn by produceState(true) { value = app.api.healthInfo().passwordSignIn }
 
     LaunchedEffect(attempt) {
         code = null
@@ -134,7 +137,7 @@ fun DeviceSignInScreen(onSignedIn: () -> Unit, onUsePassword: () -> Unit, onChan
                     }
                     Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         NotflixButton("Get a new code", onClick = { attempt++ }, primary = code == null, modifier = Modifier.focusRequester(newCodeFocus))
-                        NotflixButton("Use a password", onClick = onUsePassword)
+                        if (passwordSignIn) NotflixButton("Use a password", onClick = onUsePassword)
                     }
                 }
                 code?.let { c ->
