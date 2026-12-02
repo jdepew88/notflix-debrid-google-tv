@@ -16,6 +16,8 @@ data class HealthInfo(
     val features: List<String> = emptyList(),
 ) {
     val deviceSignIn: Boolean get() = "device" in auth
+    /** False on servers where authentik is the only sign-in: the app then offers no password form. */
+    val passwordSignIn: Boolean get() = "password" in auth
 }
 
 /** POST /api/auth/device/start */

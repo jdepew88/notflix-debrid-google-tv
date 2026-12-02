@@ -3,10 +3,10 @@
   Installs the Notflix Android TV app on a TV over the network (ADB) and starts it.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\install-tv.ps1 -TvAddress 192.168.1.50
+  powershell -ExecutionPolicy Bypass -File scripts\install-tv.ps1 -TvAddress 192.168.0.50
 .EXAMPLE
   # Android 11+ "Wireless debugging" shows its own port:
-  powershell -ExecutionPolicy Bypass -File scripts\install-tv.ps1 -TvAddress 192.168.1.50:37123
+  powershell -ExecutionPolicy Bypass -File scripts\install-tv.ps1 -TvAddress 192.168.0.50:37123
 #>
 param(
     [Parameter(Mandatory = $true)][string]$TvAddress,

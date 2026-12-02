@@ -169,7 +169,7 @@ private fun SearchStatus(state: ServerSetupState) {
             "${state.discoveryError} You can still connect by entering the server's address.",
         )
         found == 0 && state.servers.isEmpty() && state.searched -> StatusText(
-            "No Notflix server found",
+            "No Notflix servers found on this network",
             "You can still connect by entering the server's IP address. Finding a server automatically needs it to announce itself on the network, which can fail even when its address works.",
         )
         found == 0 && state.searched -> StatusText(

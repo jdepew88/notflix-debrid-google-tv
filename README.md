@@ -70,14 +70,14 @@ a debug build is at `app\build\outputs\apk\debug\app-debug.apk`). It appears in 
    `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" pair <TV-IP>:<pairing-port>` and enter
    the code. Use the IP:port shown under *Wireless debugging* in step 4.
 3. **Find the TV's IP address:** Settings → Network & Internet → your network (for example
-   `192.168.1.50`). The TV must be able to reach your Notflix server (for example
+   `192.168.0.50`). The TV must be able to reach your Notflix server (for example
    `http://<server PC>:8420`) the same way a phone browser on that network does.
 4. **Install** from PowerShell in this repository's folder:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\install-tv.ps1 -TvAddress 192.168.1.50
+   powershell -ExecutionPolicy Bypass -File scripts\install-tv.ps1 -TvAddress 192.168.0.50
    # Wireless debugging (Android 11+): include the port it shows
-   powershell -ExecutionPolicy Bypass -File scripts\install-tv.ps1 -TvAddress 192.168.1.50:37123
+   powershell -ExecutionPolicy Bypass -File scripts\install-tv.ps1 -TvAddress 192.168.0.50:37123
    ```
 
    The first time, the TV asks **"Allow network debugging?"**: choose *Always allow from this
@@ -88,8 +88,8 @@ a debug build is at `app\build\outputs\apk\debug\app-debug.apk`). It appears in 
 
    ```powershell
    $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-   & $adb connect 192.168.1.50:5555
-   & $adb -s 192.168.1.50:5555 install -r app\build\outputs\apk\debug\app-debug.apk
+   & $adb connect 192.168.0.50:5555
+   & $adb -s 192.168.0.50:5555 install -r app\build\outputs\apk\debug\app-debug.apk
    ```
 
 5. Optional: turn debugging off again in Developer options. The app stays installed.

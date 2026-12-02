@@ -20,9 +20,9 @@ android {
         applicationId = "com.notflix.tv"
         minSdk = 24
         targetSdk = 36
-        // Phase 5 was versionCode 1 / 0.5.0, 5.1 was 2 / 0.5.1, 0.5.2 was 3. Same applicationId and signing key, so this installs as an upgrade.
-        versionCode = 4
-        versionName = "0.6.0"
+        // Phase 5 was versionCode 1 / 0.5.0, 5.1 was 2 / 0.5.1, 0.5.2 was 3, 0.6.0 was 4. Same applicationId and signing key, so this installs as an upgrade.
+        versionCode = 5
+        versionName = "0.6.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

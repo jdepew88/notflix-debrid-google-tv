@@ -51,6 +51,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.notflix.tv.container
 import com.notflix.tv.data.ApiException
+import com.notflix.tv.data.HealthInfo
 import com.notflix.tv.data.NotflixApi
 import com.notflix.tv.data.Profile
 import com.notflix.tv.data.SavedServerCheck
@@ -118,8 +119,11 @@ fun LoginScreen(onSignedIn: () -> Unit, onChangeServer: () -> Unit, onDeviceSign
     }
     // Newer servers with authentik offer "Sign in with your phone" (no password on the TV).
     // Null until the server answered: focusing the name field first would open the keyboard for nothing.
-    val deviceSignInState by produceState<Boolean?>(null) { value = app.api.healthInfo().deviceSignIn }
+    val health by produceState<HealthInfo?>(null) { value = app.api.healthInfo() }
+    val deviceSignInState = health?.deviceSignIn
     val deviceSignIn = deviceSignInState == true
+    // Servers where authentik is the only sign-in list no "password": no username/password form then.
+    val passwordSignIn = health?.passwordSignIn != false
     val deviceFocus = remember { FocusRequester() }
     LaunchedEffect(deviceSignInState) {
         when (deviceSignInState) {
@@ -165,10 +169,13 @@ fun LoginScreen(onSignedIn: () -> Unit, onChangeServer: () -> Unit, onDeviceSign
             if (deviceSignIn) {
                 Text("Approve this TV from your phone. No password needed here.", color = NotflixColors.Ink3, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
                 NotflixButton("Sign in with your phone", onClick = onDeviceSignIn, primary = true, modifier = Modifier.focusRequester(deviceFocus))
-                Text("Or use a Notflix username and password:", color = NotflixColors.Ink4, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+                if (passwordSignIn) Text("Or use a Notflix username and password:", color = NotflixColors.Ink4, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
+            } else if (!passwordSignIn) {
+                Text("This server signs in through its website only, and that isn't set up for apps yet. Ask the person who runs it.", color = NotflixColors.Ink3, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp, bottom = 28.dp).width(760.dp))
             } else {
                 Text("Use your Notflix account — the same one as on the website.", color = NotflixColors.Ink3, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp, bottom = 28.dp))
             }
+            if (passwordSignIn) {
             TvTextField(
                 value = name, onValueChange = { name = it }, label = "Username", imeAction = ImeAction.Next,
                 onImeAction = { passwordFocus.requestFocus() }, modifier = Modifier.width(440.dp).focusRequester(nameFocus),
@@ -180,6 +187,7 @@ fun LoginScreen(onSignedIn: () -> Unit, onChangeServer: () -> Unit, onDeviceSign
             )
             if (error != null) Text(error!!, color = NotflixColors.BrandHover, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 14.dp).width(440.dp))
             NotflixButton(if (busy) "Signing in…" else "Sign in", onClick = ::submit, primary = !deviceSignIn, enabled = !busy, modifier = Modifier.padding(top = if (deviceSignIn) 14.dp else 24.dp))
+            }
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Server: ${app.connection.current?.let { serverTitle(it.identity(), null) + " · " + it.url } ?: "none"}", color = NotflixColors.Ink4, style = MaterialTheme.typography.bodySmall)
