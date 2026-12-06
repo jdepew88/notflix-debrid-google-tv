@@ -1,12 +1,13 @@
-# Notflix for Android TV
+# Notflix Debrid for Google TV
 
-**This app is the TV client for [Notflix Debrid](https://github.com/jdepew88/notflix-debrid). It does nothing without a separately installed Notflix server.**
+**This app is the Google TV / Android TV client of [Notflix Debrid](https://github.com/jdepew88/notflix-debrid). It does nothing without a separately installed Notflix server.**
 
 | | |
 |---|---|
-| **Server (required)** | [jdepew88/notflix-debrid](https://github.com/jdepew88/notflix-debrid): install it first, on a PC on your network |
-| **This repository** | The native Android TV client (Kotlin, Compose for TV, Media3 ExoPlayer) |
-| **Current version** | 0.5.2 (versionCode 3), debug builds only |
+| **Server (required)** | [jdepew88/notflix-debrid-server](https://github.com/jdepew88/notflix-debrid-server): install it first, on a PC |
+| **Phone and tablet app** | [jdepew88/notflix-debrid-android](https://github.com/jdepew88/notflix-debrid-android) |
+| **This repository** | The native Google TV / Android TV client (Kotlin, Compose for TV, Media3 ExoPlayer) |
+| **Current version** | 0.7.0 (versionCode 6), package `com.notflix.tv`, Android 7.0 (API 24) or newer |
 
 ## How it fits together
 
@@ -14,15 +15,17 @@ The app is not a WebView and holds no media, no Real-Debrid account and no TMDB 
 through the server:
 
 ```
-TV (this app) ──HTTP──▶ Notflix server :8420   (sign-in, profiles, catalog, /api/playback/*)
+TV (this app) ──HTTP :8420 (home) or HTTPS :4469 (remote)──▶ Notflix server (sign-in, profiles, catalog, /api/playback/*)
    ExoPlayer                │
    hardware decoders        ▼
                          Media engine (loopback on the server PC) ──▶ Real-Debrid
 ```
 
 * **Discovery:** the server announces `_notflix._tcp` over mDNS/DNS-SD while its LAN access is on
-  ([server docs](https://github.com/jdepew88/notflix-debrid/blob/main/docs/LAN-DISCOVERY.md)). The app lists
-  what it finds and verifies each server with `GET /api/health`. You can also type an address.
+  ([server docs](https://github.com/jdepew88/notflix-debrid-server/blob/main/docs/LAN-DISCOVERY.md)). The app lists
+  what it finds and verifies each server with `GET /api/health`. You can also type an address,
+  including the server's remote HTTPS address
+  ([Remote Access](https://github.com/jdepew88/notflix-debrid-server/blob/main/docs/REMOTE-ACCESS.md)).
 * **Authentication:** you sign in with a username and password from *that* server. Accounts, profiles,
   PINs and kids rules are the server's own; the app keeps only the session cookie.
 * **Shared state:** resume points, Continue Watching and My List are stored on the server, in the
@@ -33,18 +36,17 @@ TV (this app) ──HTTP──▶ Notflix server :8420   (sign-in, profiles, cat
 
 | | |
 |---|---|
-| Downloadable APK | [**0.5.2 pre-release**](https://github.com/jdepew88/notflix-android-tv/releases), signed release build, from `v0.5.2` |
-| Tested on | Android TV 14 (API 34) emulator, against a fresh clone of the server's `main` |
-| Works in that test | `_notflix._tcp` discovery, manual address entry, sign-in, profiles |
-| **Not tested in this build** | **Catalog and playback** (the test server had placeholder keys). This build is minified, so playback must be checked separately. An earlier debug build played a title on the emulator. |
-| **Not tested at all** | **A physical TV**, and discovery across a real Wi-Fi or Ethernet network. The emulator can't receive LAN multicast, so a test relay carried it. |
+| Downloadable APK | [**0.7.0 pre-release**](https://github.com/jdepew88/notflix-debrid-google-tv/releases/tag/v0.7.0), signed release build, from `v0.7.0` (earlier: [0.5.2](https://github.com/jdepew88/notflix-debrid-google-tv/releases/tag/v0.5.2)) |
+| Tested on | Android TV 14 (API 34) emulator, release APK, remote keys only (no touch) |
+| Works in that test | fresh install with no server, *Find Server* listing an announced server, *Enter Server Address* (home address over HTTP), refusal of an untrusted HTTPS certificate with a certificate message, sign-in, profiles, real catalog, search, details, playback (Direct Play) and seek, Continue Watching, reconnect after relaunch, server-down screen and Retry, *Forget This Server* |
+| **Not tested** | **A physical TV**; a remote HTTPS server with a publicly trusted certificate (the HTTPS path was tested with an untrusted test certificate, which is correctly refused); subtitles and audio-track switching in this build; discovery across a real Wi-Fi network |
 
-Details: [docs/TEST-STATUS.md](docs/TEST-STATUS.md).
+Details of earlier test runs: [docs/TEST-STATUS.md](docs/TEST-STATUS.md).
 
 ## Before you start
 
 1. Install the Notflix server on a PC on your network, following its
-   [quick start](https://github.com/jdepew88/notflix-debrid#quick-start-windows): run `Setup-Notflix.cmd`,
+   [quick start](https://github.com/jdepew88/notflix-debrid-server#quick-start-windows): run `Setup-Notflix.cmd`,
    start it with **Start Notflix**, and finish the setup wizard.
 2. On the server, turn on **LAN access** and **Let TVs find this server automatically** (Settings →
    Server & storage). Automatic discovery needs multicast to reach the TV; otherwise enter the
@@ -52,7 +54,9 @@ Details: [docs/TEST-STATUS.md](docs/TEST-STATUS.md).
 
 ## Install it on your television
 
-Download `notflix-android-tv-0.5.2.apk` from [Releases](https://github.com/jdepew88/notflix-android-tv/releases), or build it yourself (*Building* below;
+Download `notflix-debrid-google-tv-v0.7.0.apk` and its `.sha256` from
+[Releases](https://github.com/jdepew88/notflix-debrid-google-tv/releases) and check it
+(`Get-FileHash notflix-debrid-google-tv-v0.7.0.apk -Algorithm SHA256` must match), or build it yourself (*Building* below;
 a debug build is at `app\build\outputs\apk\debug\app-debug.apk`). It appears in the TV's app list as
 **Notflix**. The commands below use the debug path; use the downloaded file instead if you have one.
 

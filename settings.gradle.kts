@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "notflix-android-tv"
+rootProject.name = "notflix-debrid-google-tv"
 include(":app")

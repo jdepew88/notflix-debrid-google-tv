@@ -7,7 +7,7 @@ address, hostname or URL) works with every server, including older ones that don
 themselves.
 
 The server side is documented in the server repository:
-[`docs/LAN-DISCOVERY.md`](https://github.com/jdepew88/notflix-debrid/blob/main/docs/LAN-DISCOVERY.md).
+[`docs/LAN-DISCOVERY.md`](https://github.com/jdepew88/notflix-debrid-server/blob/main/docs/LAN-DISCOVERY.md).
 
 ## The contract
 

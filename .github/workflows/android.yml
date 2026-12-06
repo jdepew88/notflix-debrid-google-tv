@@ -1,0 +1,101 @@
+# Build, test and lint on every push and pull request; APKs and SHA-256 checksums as artifacts.
+#
+# Release signing is optional. Without the repository secrets below, the release APK is built
+# unsigned and is never published. With them, a pushed version tag (v*) also attaches the signed
+# APK and its checksum to the GitHub Release of that tag (never replacing files already there).
+#   NOTFLIX_KEYSTORE_BASE64  the release keystore, base64-encoded
+#   NOTFLIX_STORE_PASSWORD, NOTFLIX_KEY_ALIAS, NOTFLIX_KEY_PASSWORD
+# The keystore is written to the runner's temporary folder only and never printed.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  APK_NAME: notflix-debrid-google-tv
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests and lint
+        run: ./gradlew testDebugUnitTest lintDebug --console=plain
+
+      - name: Release signing (only when the repository has the secrets)
+        env:
+          KEYSTORE_B64: ${{ secrets.NOTFLIX_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.NOTFLIX_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.NOTFLIX_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.NOTFLIX_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "No signing secrets: the release APK is built unsigned and is not published."
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/signing"
+          mkdir -p "$dir"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$dir/release.jks"
+          {
+            echo "storeFile=$dir/release.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > "$dir/keystore.properties"
+          echo "NOTFLIX_SIGNING_PROPERTIES=$dir/keystore.properties" >> "$GITHUB_ENV"
+          echo "SIGNED=1" >> "$GITHUB_ENV"
+
+      - name: Build APKs
+        run: ./gradlew assembleDebug assembleRelease --console=plain
+
+      - name: Collect APKs and checksums
+        run: |
+          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/$APK_NAME-v$version-debug.apk"
+          if [ "${SIGNED:-0}" = 1 ]; then
+            cp app/build/outputs/apk/release/app-release.apk "dist/$APK_NAME-v$version.apk"
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/$APK_NAME-v$version-unsigned.apk"
+          fi
+          cd dist
+          for f in *.apk; do sha256sum "$f" > "$f.sha256"; done
+          cat *.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}-v${{ env.VERSION }}-${{ github.sha }}
+          path: dist/
+
+      - name: Attach the signed APK to the release (version tags, signed builds only)
+        if: startsWith(github.ref, 'refs/tags/v') && env.SIGNED == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [ "$tag" != "v$VERSION" ]; then echo "Tag $tag doesn't match versionName $VERSION"; exit 1; fi
+          files="dist/$APK_NAME-$tag.apk dist/$APK_NAME-$tag.apk.sha256"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --prerelease --title "$APK_NAME $tag" --notes "Built by GitHub Actions from $tag."
+          fi
+          # Never replaces an asset that is already published.
+          gh release upload "$tag" $files
