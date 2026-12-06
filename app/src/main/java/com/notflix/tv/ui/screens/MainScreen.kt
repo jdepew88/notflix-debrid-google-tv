@@ -89,6 +89,7 @@ fun MainScreen(
     onSignedOut: () -> Unit,
     onSearchServers: () -> Unit,
     onEnterServerManually: () -> Unit,
+    onServerForgotten: () -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().padding(start = RAIL_COLLAPSED)) {
@@ -96,7 +97,7 @@ fun MainScreen(
                 Tab.Home, Tab.Movies, Tab.Shows -> BrowseTab(tab, onOpen, onPlay)
                 Tab.Search -> SearchTab(onOpen)
                 Tab.MyList -> MyListTab(onOpen)
-                Tab.Settings -> SettingsTab(onSwitchProfile, onSignedOut, onSearchServers, onEnterServerManually)
+                Tab.Settings -> SettingsTab(onSwitchProfile, onSignedOut, onSearchServers, onEnterServerManually, onServerForgotten)
             }
         }
         SideRail(tab, onTab, onSwitchProfile)
@@ -391,7 +392,7 @@ private fun MyListTab(onOpen: (MediaItem) -> Unit) {
 // --- Settings ------------------------------------------------------------------------------
 
 @Composable
-private fun SettingsTab(onSwitchProfile: () -> Unit, onSignedOut: () -> Unit, onSearchServers: () -> Unit, onEnterServerManually: () -> Unit) {
+private fun SettingsTab(onSwitchProfile: () -> Unit, onSignedOut: () -> Unit, onSearchServers: () -> Unit, onEnterServerManually: () -> Unit, onServerForgotten: () -> Unit) {
     val context = LocalContext.current
     val app = context.container
     val scope = rememberCoroutineScope()
@@ -430,7 +431,7 @@ private fun SettingsTab(onSwitchProfile: () -> Unit, onSignedOut: () -> Unit, on
         }
         item {
             Section("Server Connection") {
-                ServerConnectionSettings(onSearch = onSearchServers, onManual = onEnterServerManually)
+                ServerConnectionSettings(onSearch = onSearchServers, onManual = onEnterServerManually, onForgotten = onServerForgotten)
             }
         }
         item {

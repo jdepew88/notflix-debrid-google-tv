@@ -34,7 +34,7 @@ data class ServerIdentity(
 )
 
 enum class ServerProblem {
-    InvalidAddress, UnknownHost, Refused, Unreachable, Timeout, Tls, Redirected, NotNotflix, ServerError, Unsupported, Network,
+    InvalidAddress, UnknownHost, Refused, Unreachable, Timeout, Tls, Redirected, AuthRequired, NotNotflix, ServerError, Unsupported, Network,
 }
 
 sealed interface Verification {
@@ -92,16 +92,34 @@ class ServerVerifier(
                 when {
                     res.isRedirect -> {
                         val location = res.header("Location")?.let { target.resolve(it) }
-                        val hint = location?.let { " to ${ServerAddress.canonical(it.newBuilder().encodedPath("/").build())}" }.orEmpty()
-                        Verification.Failed(ServerProblem.Redirected, "The server at $where redirected$hint. If that is your Notflix server, enter that address instead.")
+                        if (location != null && looksLikeSignIn(location)) {
+                            Verification.Failed(
+                                ServerProblem.AuthRequired,
+                                "$where sent the TV to a sign-in page (${location.host}) instead of the Notflix API. That login is for browsers; this app can't complete it. " +
+                                    "Use the server's own HTTPS address (Settings → Remote Access on the server), or its home-network address.",
+                            )
+                        } else {
+                            val hint = location?.let { " to ${ServerAddress.canonical(it.newBuilder().encodedPath("/").build())}" }.orEmpty()
+                            Verification.Failed(ServerProblem.Redirected, "The server at $where redirected$hint. If that is your Notflix server, enter that address instead.")
+                        }
                     }
+                    res.code == 401 || res.code == 403 || res.code == 407 -> Verification.Failed(
+                        ServerProblem.AuthRequired,
+                        "$where refused the request (HTTP ${res.code}): something in front of Notflix (a proxy or access policy) requires its own sign-in, which this app can't complete. " +
+                            "Use the server's own HTTPS address or its home-network address.",
+                    )
                     res.code >= 500 -> Verification.Failed(ServerProblem.ServerError, "The server at $where answered with an error (HTTP ${res.code}). It may still be starting; try again in a moment.")
                     !res.isSuccessful -> notNotflix(where, "HTTP ${res.code}")
                     else -> {
                         // Bounded read: a health answer is a few dozen bytes.
                         val body = res.peekBody(MAX_BODY).string()
-                        val health = runCatching { json.decodeFromString(Health.serializer(), body) }.getOrNull()
+                        val html = res.header("Content-Type").orEmpty().lowercase().contains("html") || body.trimStart().startsWith("<")
+                        val health = if (html) null else runCatching { json.decodeFromString(Health.serializer(), body) }.getOrNull()
                         when {
+                            html -> Verification.Failed(
+                                ServerProblem.NotNotflix,
+                                "$where answered with a web page (HTTP ${res.code}), not the Notflix API. If it is a proxy sign-in page, this app can't use it; otherwise check the address.",
+                            )
                             health == null || !health.ok || health.service != SERVICE_ID -> notNotflix(where, null)
                             health.apiVersion != null && health.apiVersion > MAX_API_VERSION -> Verification.Failed(
                                 ServerProblem.Unsupported,
@@ -127,7 +145,7 @@ class ServerVerifier(
 
     private fun notNotflix(where: String, detail: String?) = Verification.Failed(
         ServerProblem.NotNotflix,
-        "Something answered at $where${detail?.let { " ($it)" }.orEmpty()}, but it isn't a Notflix server. Check the port: Notflix normally uses ${ServerAddress.DEFAULT_PORT} (older versions ${ServerAddress.LEGACY_PORT}).",
+        "Something answered at $where${detail?.let { " ($it)" }.orEmpty()}, but it isn't a Notflix server. Check the port: Notflix normally uses ${ServerAddress.DEFAULT_PORT} (older versions ${ServerAddress.LEGACY_PORT}) at home, ${ServerAddress.REMOTE_PORT} for remote HTTPS.",
     )
 
     companion object {
@@ -138,6 +156,13 @@ class ServerVerifier(
 
         private const val MAX_BODY = 16L * 1024
         private val INSTANCE_ID = Regex("^[A-Za-z0-9._-]{1,128}$")
+
+        /** A redirect to a host or path that names a login (authentik, Cloudflare Access, OAuth) is a sign-in wall rather than a moved server. */
+        fun looksLikeSignIn(location: okhttp3.HttpUrl): Boolean {
+            val text = (location.host + location.encodedPath).lowercase()
+            val signIn = listOf("auth", "login", "signin", "sign-in", "oauth", "sso", "authorize", "outpost", "cdn-cgi/access")
+            return signIn.any { text.contains(it) } && location.encodedPath.trimEnd('/') != "/api/health"
+        }
 
         fun displayOf(url: okhttp3.HttpUrl): String = ServerAddress.canonical(url).substringAfter("://")
 
@@ -168,11 +193,11 @@ class ServerVerifier(
                 chain.any { it is SSLPeerUnverifiedException || it is CertificateException } || (chain.any { it is SSLHandshakeException } && has("certificate", "trust anchor", "CertPath")) ->
                     Verification.Failed(
                         ServerProblem.Tls,
-                        "The HTTPS certificate for $host isn't valid or isn't trusted by this TV, so Notflix won't connect. Fix the certificate, or use the server's http:// address on your home network.",
+                        "The HTTPS certificate for $host isn't valid for this address or isn't trusted by this TV, so Notflix won't connect. Certificate checks are never skipped and the app never switches to an unencrypted connection on its own. Fix the server's certificate (the server shows its status in Settings → Remote Access); at home you can connect with the server's local address instead.",
                     )
                 chain.any { it is SSLException } -> Verification.Failed(
                     ServerProblem.Tls,
-                    if (https) "A secure (HTTPS) connection to $where failed. If the server only speaks plain HTTP, use http:// instead." else "The connection to $where failed during the secure handshake.",
+                    if (https) "A secure (HTTPS) connection to $where failed. If this is the server's home-network address (plain HTTP, port ${ServerAddress.DEFAULT_PORT}), enter it with http://; for remote access, check the server's HTTPS port (normally ${ServerAddress.REMOTE_PORT})." else "The connection to $where failed during the secure handshake.",
                 )
                 chain.any { it is NoRouteToHostException || it is PortUnreachableException } || has("EHOSTUNREACH", "ENETUNREACH", "No route to host", "Network is unreachable") ->
                     Verification.Failed(
@@ -197,7 +222,7 @@ class ServerVerifier(
                 )
                 has("unexpected end of stream", "Unexpected status line", "Expected leading") -> Verification.Failed(
                     ServerProblem.NotNotflix,
-                    "Something answered at $where, but not like a Notflix server. Check the port: Notflix normally uses ${ServerAddress.DEFAULT_PORT} (older versions ${ServerAddress.LEGACY_PORT}).",
+                    "Something answered at $where, but not like a Notflix server. Check the port: Notflix normally uses ${ServerAddress.DEFAULT_PORT} (older versions ${ServerAddress.LEGACY_PORT}) at home, ${ServerAddress.REMOTE_PORT} for remote HTTPS.",
                 )
                 else -> Verification.Failed(ServerProblem.Network, "Couldn't connect to $where (${e.message ?: e.javaClass.simpleName}).")
             }

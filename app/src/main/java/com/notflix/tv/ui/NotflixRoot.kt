@@ -166,6 +166,7 @@ fun NotflixRoot() {
                 onSignedOut = { nav.resetTo(LoginRoute) },
                 onSearchServers = { nav.navigate(ServerSetupRoute(changing = true)) },
                 onEnterServerManually = { nav.navigate(ManualServerRoute(changing = true)) },
+                onServerForgotten = { nav.resetTo(BootRoute) },
             )
         }
         composable<DetailsRoute> { entry ->

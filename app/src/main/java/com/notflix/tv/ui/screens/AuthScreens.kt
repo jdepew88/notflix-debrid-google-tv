@@ -84,6 +84,7 @@ fun BootScreen(onNoServer: () -> Unit, onSignedIn: () -> Unit, onSignedOut: () -
             )
             is SavedServerCheck.Ok -> try {
                 val me = app.user.refreshMe()
+                app.connection.reportSignedIn(me?.user != null)
                 if (me?.user != null) onSignedIn() else onSignedOut()
             } catch (e: IOException) {
                 onServerUnreachable("The server answered, but then a request failed (${e.message ?: e.javaClass.simpleName}). Try again in a moment.", false)

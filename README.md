@@ -104,16 +104,20 @@ a debug build is at `app\build\outputs\apk\debug\app-debug.apk`). It appears in 
 
 ### First launch
 
-1. **Welcome to NOTFLIX — Find your Notflix server.** The app searches the network for about
-   10 seconds and lists every compatible server it finds, with the address and port the server
-   announced (Notflix servers with LAN access on announce themselves since Phase 5.2; see
+1. **Connect to Notflix.** **Find Server** searches the network for about 10 seconds and lists every
+   compatible server it finds, with the address and port the server announced (see
    [`docs/server-discovery.md`](docs/server-discovery.md)). Choose one with the remote; nothing is
    connected automatically, even when only one server is found.
-2. If nothing is found, choose **Enter Server Address Manually** and type the address you'd open
-   in a browser: `192.168.1.33`, `192.168.1.33:8420`, `http://media-pc.local:8420` or
-   `https://notflix.example.com`. A bare address is tried as `http://…:8420`, then `http://…:4119`
-   (older servers), as shown on screen before anything is contacted; an explicit port or a full URL
-   is used exactly as typed.
+2. Or choose **Enter Server Address** and type an IP address, hostname, or server URL. What will be
+   tried is shown on screen before anything is contacted:
+   - a home-network address (`192.168.1.100`, `media-pc.local`, a VPN address in 100.64.0.0/10) is
+     tried as `http://…:8420`, then `http://…:4119`;
+   - any other name or address (`notflix.example.com`, a public IP) as `https://…`, then
+     `https://…:4469` (the server's remote HTTPS listener, Settings → Remote Access on the server);
+   - an explicit port or a full URL is used exactly as typed (plain `http://` to a non-home address
+     shows a warning).
+   An HTTPS address is never retried over plain HTTP, and a certificate the TV doesn't trust is
+   refused with a certificate message (system trust store only; checks are never skipped).
 3. The address is verified (`GET /api/health` must identify a compatible Notflix server) and then
    remembered. **Sign in** with your Notflix username and password from *that* server. The TV stays
    signed in like a browser with *Remember me* (30 days).
@@ -264,7 +268,7 @@ builds are signed with the local debug key).
 | Trust | Every advertised service is untrusted until `GET /api/health` on its address identifies a compatible Notflix server. The check uses a separate HTTP client: no cookies, no redirects followed, 5 s connect / 10 s read timeouts, normal certificate validation. Passing it proves compatibility, not authenticity. |
 | Choosing | The user always chooses; a single result is focused, not connected. Choosing re-verifies the server first. |
 | Saved | Server URL, friendly name, instance ID and API version when reported, and the last successful connection, in the app's private preferences. On launch the saved server is verified again (no network search) before sign-in or the profile picker. If it fails: *Retry*, *Change Server* or *Troubleshooting*. |
-| Switching | Settings → Server Connection: *Test Connection*, *Search for Servers*, *Enter Address Manually* (both cancellable). Choosing a different server clears the old session cookie, account and profile state first and requires a new sign-in; re-choosing the same server keeps it. Cancelling changes nothing. |
+| Switching | Settings → Server Connection: *Test Connection*, *Find Server*, *Enter Server Address* (both cancellable), *Forget This Server* (press twice; signs out and returns to Connect to Notflix). Choosing a different server clears the old session cookie, account and profile state first and requires a new sign-in; re-choosing the same server keeps it. Cancelling changes nothing. |
 | Isolation | The session cookie is bound to one origin (scheme + host + port) and is neither sent to nor accepted from any other, including another port on the same host. |
 | Plain HTTP | Android's network security config can't list an address chosen at run time, so it still permits cleartext (as in Phase 5); the app itself refuses plain-HTTP requests, redirects included, to anything except the selected server. HTTPS validation is never relaxed. |
 | Permissions | Unchanged from Phase 5: `INTERNET`, `ACCESS_NETWORK_STATE` (plus `WAKE_LOCK` and AndroidX's private receiver permission, both from libraries). NSD needs no additional permission at targetSdk 36. |

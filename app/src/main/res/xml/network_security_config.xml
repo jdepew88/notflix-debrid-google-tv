@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A Notflix server is usually reached over plain HTTP on the home network (http://<PC address>:4119),
-     at an address the user picks at run time, so it can't be listed here in advance. Cleartext is
-     therefore permitted by this file and restricted by the app: plain-HTTP requests may only go to
-     the server origin the user selected (ServerConfig.cleartextGuard). HTTPS uses the system trust
-     store with normal certificate validation; nothing here relaxes it. -->
+<!-- A Notflix server is reached either over plain HTTP on the home network (http://<server address>:8420)
+     or over HTTPS from anywhere (https://<name>:4469, the server's Remote Access listener), at an
+     address found or entered at run time, so it can't be listed here in advance.
+
+     Cleartext is therefore permitted by this file and restricted by the app: plain-HTTP requests may
+     only go to the server origin currently in use (ServerConfig.cleartextGuard), and an HTTPS server
+     is never retried over HTTP.
+
+     HTTPS uses the system trust store only, with normal certificate and hostname validation. There
+     are no user-added CAs, no pinned exceptions and no trust-all managers: an invalid or untrusted
+     certificate is a connection failure. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>

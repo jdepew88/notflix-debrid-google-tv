@@ -1,6 +1,9 @@
 package com.notflix.tv
 
+import com.notflix.tv.data.ConnectionState
 import com.notflix.tv.data.NotflixApi
+import com.notflix.tv.data.ServerProblem
+import com.notflix.tv.data.Verification
 import com.notflix.tv.data.PersistentCookieJar
 import com.notflix.tv.data.SavedServer
 import com.notflix.tv.data.SavedServerCheck
@@ -202,5 +205,55 @@ class ServerConnectionTest {
         writer.bindTo(ServerOrigin("http", host, 4119))
         writer.saveFromResponse("http://$host:4119/".toHttpUrl(), listOf(Cookie.parse("http://$host:4119/".toHttpUrl(), "notflix_session=old; Path=/; Max-Age=2592000")!!))
         p.values.remove("cookies_origin")
+    }
+
+    // --- Connection states, forgetting a server, proxy sign-in walls ----------------------------
+
+    @Test fun aFreshInstallIsNotConfiguredAndContactsNothing() = runBlocking {
+        assertEquals(ConnectionState.NotConfigured, connection.state.value)
+        assertEquals(SavedServerCheck.NoneSelected, connection.checkSaved())
+        assertEquals(0, a.requestCount + b.requestCount)
+    }
+
+    @Test fun reconnectingReportsConnectedOrTheKindOfFailure() = runBlocking {
+        connection.select(ServerIdentity(urlOf(a)))
+        a.enqueue(health())
+        assertTrue(connection.checkSaved() is SavedServerCheck.Ok)
+        assertEquals(ConnectionState.Connected, connection.state.value)
+        a.enqueue(MockResponse.Builder().code(403).body("{}").build())
+        val failed = connection.checkSaved() as SavedServerCheck.Failed
+        assertEquals(ServerProblem.AuthRequired, failed.problem)
+        assertEquals(ConnectionState.AuthenticationRequired, connection.state.value)
+        a.close()
+        connection.checkSaved()
+        assertEquals(ConnectionState.Unreachable, connection.state.value)
+    }
+
+    @Test fun forgettingTheServerSignsOutAndStartsOver() = runBlocking {
+        connection.select(ServerIdentity(urlOf(a)))
+        signInAt(a)
+        assertTrue(jar.hasCookie("notflix_session"))
+        connection.clear()
+        assertNull(config.current)
+        assertFalse(jar.hasCookie("notflix_session"))
+        assertEquals(ConnectionState.NotConfigured, connection.state.value)
+        boot(prefs)
+        assertEquals(SavedServerCheck.NoneSelected, connection.checkSaved())
+        // Without a selected server no plain-HTTP request is allowed at all.
+        assertFalse(config.allowsCleartext(a.url("/api/health")))
+    }
+
+    @Test fun proxySignInWallsAreAuthenticationProblemsNotConnectionProblems() = runBlocking {
+        b.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://auth.example.com/application/o/authorize/?client_id=x").build())
+        assertEquals(ServerProblem.AuthRequired, (connection.verifier.verify(urlOf(b)) as Verification.Failed).problem)
+        b.enqueue(MockResponse.Builder().code(401).body("{}").build())
+        assertEquals(ServerProblem.AuthRequired, (connection.verifier.verify(urlOf(b)) as Verification.Failed).problem)
+        b.enqueue(MockResponse.Builder().body("<!doctype html><title>Sign in</title>").addHeader("Content-Type", "text/html").build())
+        val html = connection.verifier.verify(urlOf(b)) as Verification.Failed
+        assertEquals(ServerProblem.NotNotflix, html.problem)
+        assertTrue(html.message.contains("web page"))
+        // A plain redirect elsewhere stays a redirect.
+        b.enqueue(MockResponse.Builder().code(301).addHeader("Location", "https://notflix.example.com:4469/api/health").build())
+        assertEquals(ServerProblem.Redirected, (connection.verifier.verify(urlOf(b)) as Verification.Failed).problem)
     }
 }

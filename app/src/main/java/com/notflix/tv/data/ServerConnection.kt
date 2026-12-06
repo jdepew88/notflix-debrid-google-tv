@@ -1,5 +1,9 @@
 package com.notflix.tv.data
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 /** Result of reconnecting to the saved server on launch. */
 sealed interface SavedServerCheck {
     data class Ok(val server: SavedServer) : SavedServerCheck
@@ -30,6 +34,24 @@ class ServerConnection(
 
     val current: SavedServer? get() = config.current
 
+    private val _state = MutableStateFlow(if (config.isConfigured) ConnectionState.Connecting else ConnectionState.NotConfigured)
+
+    /** Where the connection stands, for the screens (see [ConnectionState]). */
+    val state: StateFlow<ConnectionState> = _state.asStateFlow()
+
+    /** Sign-in state as seen after connecting (the server answered; the session is or isn't valid). */
+    fun reportSignedIn(signedIn: Boolean) {
+        if (config.isConfigured) _state.value = if (signedIn) ConnectionState.Connected else ConnectionState.AuthenticationRequired
+    }
+
+    /** Forgets the server and its sign-in: the next launch starts at "Connect to Notflix". */
+    fun clear() {
+        cookies.clear()
+        user.clear()
+        config.clear()
+        _state.value = ConnectionState.NotConfigured
+    }
+
     /**
      * A Phase 5 install that used the old built-in address never saved it, but its session cookies
      * name the host. That host on the default port is offered (not used) as "previously used"; it is
@@ -45,16 +67,20 @@ class ServerConnection(
 
     /** Re-checks the saved server; never looks for or switches to another one. */
     suspend fun checkSaved(): SavedServerCheck {
-        val saved = config.current ?: return SavedServerCheck.NoneSelected
+        val saved = config.current ?: return SavedServerCheck.NoneSelected.also { _state.value = ConnectionState.NotConfigured }
+        _state.value = ConnectionState.Connecting
         return when (val v = verifier.verify(saved.url)) {
-            is Verification.Failed -> SavedServerCheck.Failed(saved, v.problem, v.message)
+            // Reported as it is: a certificate failure is never retried over plain HTTP or elsewhere.
+            is Verification.Failed -> SavedServerCheck.Failed(saved, v.problem, v.message).also { _state.value = ConnectionState.of(v.problem) }
             is Verification.Ok -> {
                 val expected = saved.instanceId
                 val found = v.identity.instanceId
                 if (expected != null && found != null && expected != found) {
+                    _state.value = ConnectionState.Incompatible
                     SavedServerCheck.DifferentServer(saved, v.identity)
                 } else {
                     config.markConnected(v.identity, now())
+                    _state.value = ConnectionState.Connected
                     SavedServerCheck.Ok(config.current!!)
                 }
             }
@@ -97,6 +123,7 @@ class ServerConnection(
                 lastConnectedAt = now(),
             )
         )
+        _state.value = ConnectionState.Connected
         return keep
     }
 }

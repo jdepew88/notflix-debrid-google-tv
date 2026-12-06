@@ -50,6 +50,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.notflix.tv.R
 import com.notflix.tv.container
+import com.notflix.tv.data.ConnectionState
 import com.notflix.tv.data.ParsedAddress
 import com.notflix.tv.data.ServerAddress
 import com.notflix.tv.data.Verification
@@ -109,11 +110,11 @@ fun ServerSetupScreen(
     ) {
         Wordmark(height = 34.dp)
         Text(
-            if (changing) "Change server" else "Welcome to NOTFLIX",
+            if (changing) "Change server" else "Connect to Notflix",
             style = MaterialTheme.typography.displaySmall,
             modifier = Modifier.padding(top = 24.dp),
         )
-        Text("Find your Notflix server", style = MaterialTheme.typography.headlineSmall, color = NotflixColors.Ink3, modifier = Modifier.padding(top = 4.dp))
+        Text("Find a server on this network, or enter its address", style = MaterialTheme.typography.headlineSmall, color = NotflixColors.Ink3, modifier = Modifier.padding(top = 4.dp))
 
         Row(Modifier.weight(1f).padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -137,11 +138,11 @@ fun ServerSetupScreen(
             }
             Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 NotflixButton(
-                    "Search Again", onClick = vm::startSearch, icon = R.drawable.ic_restart,
+                    "Find Server", onClick = vm::startSearch, icon = R.drawable.ic_search,
                     modifier = Modifier.fillMaxWidth().focusRequester(searchAgain),
                 )
                 NotflixButton(
-                    "Enter Server Address Manually", onClick = onManual, primary = !state.searching && cards.none { it.identity != null },
+                    "Enter Server Address", onClick = onManual, primary = !state.searching && cards.none { it.identity != null },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 NotflixButton("Network Troubleshooting", onClick = onTroubleshoot, icon = R.drawable.ic_info, modifier = Modifier.fillMaxWidth())
@@ -256,7 +257,11 @@ private fun StatusPill(status: Pair<String, Color>) {
     }
 }
 
-/** Manual address entry. A bare IP/hostname shows the proposed http://…:8420 (then :4119) before connecting. */
+/**
+ * Manual address entry: an IP address, hostname or URL. Before connecting it shows what will be
+ * tried (see [ServerAddress.parse]): plain HTTP on the Notflix ports for home-network addresses,
+ * HTTPS for everything else.
+ */
 @Composable
 fun ManualServerScreen(changing: Boolean, onConnected: (keptSession: Boolean) -> Unit, onCancel: () -> Unit) {
     val app = LocalContext.current.container
@@ -269,28 +274,33 @@ fun ManualServerScreen(changing: Boolean, onConnected: (keptSession: Boolean) ->
 
     Column(Modifier.fillMaxSize().padding(horizontal = 120.dp, vertical = 48.dp), verticalArrangement = Arrangement.Center) {
         Wordmark(height = 34.dp)
-        Text("Enter server address", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 24.dp))
+        Text("Enter Server Address", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 24.dp))
         Text(
-            "The address of the PC running Notflix: the one you'd open in a browser on your home network.",
+            "Enter an IP address, hostname, or server URL.",
             style = MaterialTheme.typography.bodyLarge, color = NotflixColors.Ink3, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp).width(720.dp),
         )
         Text(
-            "Examples:  192.168.1.33   ·   192.168.1.33:8420   ·   http://media-pc.local:8420   ·   https://notflix.example.com",
+            "At home:  192.168.1.100   ·   192.168.1.100:8420        Away:  notflix.example.com:4469   ·   https://notflix.example.com:4469",
             style = MaterialTheme.typography.bodyMedium, color = NotflixColors.Ink4, modifier = Modifier.padding(bottom = 22.dp),
         )
         TvTextField(
-            value = state.text, onValueChange = vm::edit, label = "Server address", keyboardType = KeyboardType.Uri,
+            value = state.text, onValueChange = vm::edit, label = "Server Address", keyboardType = KeyboardType.Uri,
             imeAction = ImeAction.Go, onImeAction = submit, placeholder = "IP address, hostname or URL",
             modifier = Modifier.width(640.dp).focusRequester(field),
         )
         when {
             parsed is ParsedAddress.Valid && parsed.suggested -> Text(
-                if (parsed.addedPort) {
-                    "Notflix will try ${parsed.candidates.joinToString(", then ")}  (http:// and the usual Notflix ports were added. Type a port or a full URL to use something else.)"
-                } else {
-                    "Notflix will try ${parsed.url}  (http:// was added. Type https:// in front to use a secure connection.)"
+                when {
+                    parsed.secure && parsed.addedPort -> "Notflix will try ${parsed.candidates.joinToString(", then ")}  (a secure connection, as for any server outside your home network)."
+                    parsed.secure -> "Notflix will try ${parsed.url}  (a secure connection, as for any server outside your home network)."
+                    parsed.addedPort -> "Notflix will try ${parsed.candidates.joinToString(", then ")}  (a home-network address: http:// and the usual Notflix ports were added. Type a port or a full URL to use something else.)"
+                    else -> "Notflix will try ${parsed.url}  (a home-network address, so http:// was added)."
                 },
                 style = MaterialTheme.typography.bodyMedium, color = NotflixColors.Ink2, modifier = Modifier.padding(top = 12.dp).width(720.dp),
+            )
+            parsed is ParsedAddress.Valid && parsed.cleartextWarning -> Text(
+                "Notflix will connect to ${parsed.url} exactly as entered. This is plain http:// to an address outside your home network: your password and viewing would travel unencrypted. Use https:// for servers on the internet.",
+                style = MaterialTheme.typography.bodyMedium, color = NotflixColors.BrandHover, modifier = Modifier.padding(top = 12.dp).width(720.dp),
             )
             parsed is ParsedAddress.Valid -> Text(
                 "Notflix will connect to ${parsed.url} exactly as entered.",
@@ -355,7 +365,7 @@ fun TroubleshootingScreen(onSearchAgain: () -> Unit, onManual: () -> Unit, onBac
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             NotflixButton("Search Again", onClick = onSearchAgain, icon = R.drawable.ic_restart, modifier = Modifier.focusRequester(first))
-            NotflixButton("Enter IP Address", onClick = onManual, primary = true)
+            NotflixButton("Enter Server Address", onClick = onManual, primary = true)
             NotflixButton("Back", onClick = onBack)
         }
         Text("Notflix never changes firewall or network settings.", style = MaterialTheme.typography.bodySmall, color = NotflixColors.Ink4, modifier = Modifier.padding(top = 10.dp))
@@ -378,6 +388,7 @@ fun ReconnectScreen(
     val app = LocalContext.current.container
     val scope = rememberCoroutineScope()
     val saved = app.connection.current
+    val connectionState by app.connection.state.collectAsState()
     val first = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
     var extra by remember { mutableStateOf<String?>(null) }
@@ -386,7 +397,11 @@ fun ReconnectScreen(
     Column(Modifier.fillMaxSize().padding(horizontal = 120.dp, vertical = 56.dp), verticalArrangement = Arrangement.Center) {
         Wordmark(height = 34.dp)
         Text(
-            if (differentServer) "A different Notflix server answered" else "Can't connect to your Notflix server",
+            when {
+                differentServer -> "A different Notflix server answered"
+                connectionState == ConnectionState.TlsFailure || connectionState == ConnectionState.Incompatible || connectionState == ConnectionState.AuthenticationRequired -> connectionState.title
+                else -> ConnectionState.Unreachable.title
+            },
             style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 24.dp),
         )
         if (saved != null) {
@@ -419,12 +434,13 @@ fun ReconnectScreen(
 
 /** Server Connection block in Settings: the selected server, its status, and how to change it. */
 @Composable
-fun ServerConnectionSettings(onSearch: () -> Unit, onManual: () -> Unit, firstFocus: FocusRequester? = null) {
+fun ServerConnectionSettings(onSearch: () -> Unit, onManual: () -> Unit, firstFocus: FocusRequester? = null, onForgotten: () -> Unit = {}) {
     val app = LocalContext.current.container
     val scope = rememberCoroutineScope()
     val saved = app.connection.current
     var status by remember { mutableStateOf<Pair<String, Color>?>(null) }
     var testing by remember { mutableStateOf(false) }
+    var confirmForget by remember { mutableStateOf(false) }
 
     if (saved == null) {
         Text("No server selected.", style = MaterialTheme.typography.titleMedium)
@@ -461,7 +477,15 @@ fun ServerConnectionSettings(onSearch: () -> Unit, onManual: () -> Unit, firstFo
                 testing = false
             }
         })
-        NotflixButton("Search for Servers", onClick = onSearch, icon = R.drawable.ic_search)
-        NotflixButton("Enter Address Manually", onClick = onManual)
+        NotflixButton("Find Server", onClick = onSearch, icon = R.drawable.ic_search)
+        NotflixButton("Enter Server Address", onClick = onManual)
+        if (saved != null) NotflixButton(if (confirmForget) "Press again to forget" else "Forget This Server", onClick = {
+            // Two presses with the remote instead of a dialog: the second one confirms.
+            if (!confirmForget) confirmForget = true else { app.connection.clear(); onForgotten() }
+        })
     }
+    if (confirmForget) Text(
+        "Forgetting the server signs this TV out and removes the saved address. Press the button again to confirm.",
+        color = NotflixColors.BrandHover, modifier = Modifier.padding(top = 8.dp).width(760.dp),
+    )
 }

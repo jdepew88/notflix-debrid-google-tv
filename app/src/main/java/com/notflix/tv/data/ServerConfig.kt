@@ -54,6 +54,15 @@ class ServerConfig(private val prefs: SharedPreferences) {
         }
     }
 
+    /** Forgets the selected server (Settings → Forget This Server). */
+    fun clear() {
+        current = null
+        prefs.edit {
+            remove(KEY_URL)
+            remove(KEY_META)
+        }
+    }
+
     /** Records a successful reconnect, adopting identity details the server reports for the first time. */
     fun markConnected(identity: ServerIdentity, at: Long = System.currentTimeMillis()) {
         val saved = current ?: return
